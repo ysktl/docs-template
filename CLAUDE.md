@@ -33,6 +33,7 @@
 利用プロジェクトでは、次のファイルをテンプレートの規約・入口として扱い、内容を直接変更しない。
 
 - `CLAUDE.md`
+- `AGENTS.md`
 - `<scale-dir>/implementation.md`（`specs/` への入口。詳細を追加しない）
 - `<scale-dir>/adr/README.md`
 - `<scale-dir>/adr/ADR_RULES.md`

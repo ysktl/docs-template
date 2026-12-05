@@ -25,6 +25,9 @@ func BuildPlan(fsys fs.FS, cfg SetupConfig, now time.Time) (*SetupPlan, error) {
 	if cfg.ClaudePlacement == "" {
 		cfg.ClaudePlacement = ClaudeInDocs
 	}
+	if cfg.AgentsPlacement == "" {
+		cfg.AgentsPlacement = AgentsInDocs
+	}
 
 	targetInfo, err := InspectTarget(cfg.TargetDir, cfg.DocsSubdir)
 	if err != nil {
@@ -98,36 +101,47 @@ func BuildPlan(fsys fs.FS, cfg SetupConfig, now time.Time) (*SetupPlan, error) {
 		plan.addFile(relOut, destPath, adrContent, "初期 ADR を作成", cfg.ConflictPolicy)
 	}
 
-	if cfg.ClaudePlacement != ClaudeSkip {
-		claudeContent, claudeErr := renderClaudeInstructions(fsys, cfg)
-		if claudeErr != nil {
-			return nil, claudeErr
-		}
-		switch cfg.ClaudePlacement {
-		case ClaudeInDocs:
-			relOut := path.Join(cfg.DocsSubdir, "CLAUDE.md")
-			destPath := filepath.Join(targetInfo.ResolvedDir, filepath.FromSlash(relOut))
-			plan.addFile(relOut, destPath, claudeContent, "選択スケールに最適化した AI 指示書", cfg.ConflictPolicy)
-		case ClaudeInRoot:
-			destPath := filepath.Join(targetInfo.ResolvedDir, "CLAUDE.md")
-			if existing, readErr := os.ReadFile(destPath); readErr == nil {
-				merged := MergeClaudeBlock(string(existing), claudeContent)
-				plan.Items = append(plan.Items, PlannedFile{
-					RelPath:        "CLAUDE.md",
-					DestPath:       destPath,
-					Action:         ActionAppend,
-					Reason:         "既存 CLAUDE.md に管理ブロックを安全に追記/更新",
-					Content:        merged,
-					ExistingExists: true,
-				})
-				plan.Counts.Append++
-			} else {
-				plan.addFile("CLAUDE.md", destPath, claudeContent, "選択スケールに最適化した AI 指示書", cfg.ConflictPolicy)
-			}
-		}
+	if err := plan.addInstructionFile(fsys, cfg, targetInfo, "CLAUDE.md", cfg.ClaudePlacement); err != nil {
+		return nil, err
+	}
+	if err := plan.addInstructionFile(fsys, cfg, targetInfo, "AGENTS.md", cfg.AgentsPlacement); err != nil {
+		return nil, err
 	}
 
 	return plan, nil
+}
+
+func (p *SetupPlan) addInstructionFile(fsys fs.FS, cfg SetupConfig, targetInfo TargetInfo, fileName string, placement InstructionPlacement) error {
+	if placement == PlacementSkip {
+		return nil
+	}
+	content, err := renderInstructions(fsys, fileName, cfg)
+	if err != nil {
+		return err
+	}
+	switch placement {
+	case PlacementInDocs:
+		relOut := path.Join(cfg.DocsSubdir, fileName)
+		destPath := filepath.Join(targetInfo.ResolvedDir, filepath.FromSlash(relOut))
+		p.addFile(relOut, destPath, content, "選択スケールに最適化した AI 指示書", cfg.ConflictPolicy)
+	case PlacementInRoot:
+		destPath := filepath.Join(targetInfo.ResolvedDir, fileName)
+		if existing, readErr := os.ReadFile(destPath); readErr == nil {
+			merged := MergeManagedBlock(string(existing), content)
+			p.Items = append(p.Items, PlannedFile{
+				RelPath:        fileName,
+				DestPath:       destPath,
+				Action:         ActionAppend,
+				Reason:         fmt.Sprintf("既存 %s に管理ブロックを安全に追記/更新", fileName),
+				Content:        merged,
+				ExistingExists: true,
+			})
+			p.Counts.Append++
+		} else {
+			p.addFile(fileName, destPath, content, "選択スケールに最適化した AI 指示書", cfg.ConflictPolicy)
+		}
+	}
+	return nil
 }
 
 func (p *SetupPlan) addFile(relPath, destPath, content, reason string, policy ConflictPolicy) {

@@ -69,10 +69,10 @@ type Model struct {
 	projectSummaryInput textinput.Model
 	projectFocus        int // 0=name, 1=summary, 2=next btn
 
-	// Step 4: ADR, CLAUDE.md, Conflict policy
+	// Step 4: ADR, CLAUDE.md / AGENTS.md, Conflict policy
 	adrTitleInput textinput.Model
 	adrSlugInput  textinput.Model
-	optionsFocus  int // 0=toggle ADR, 1=ADR title, 2=ADR slug, 3=ADR status, 4=CLAUDE.md, 5=conflict, 6=next
+	optionsFocus  int // 0=toggle ADR, 1=ADR title, 2=ADR slug, 3=ADR status, 4=CLAUDE.md, 5=AGENTS.md, 6=conflict, 7=next
 
 	// Step 5: Plan review
 	plan         *setup.SetupPlan

@@ -115,6 +115,7 @@ func TestWizardSequentialFlow_EndToEnd(t *testing.T) {
 		"docs/domain-model.md",
 		"docs/contracts.md",
 		"docs/CLAUDE.md",
+		"docs/AGENTS.md",
 		"docs/adr/ADR_0001_initial-architecture.md",
 	} {
 		if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(rel))); err != nil {
@@ -169,13 +170,18 @@ func TestWizardBackNavigationDryRunAndCheckView(t *testing.T) {
 		t.Fatalf("expected Step 4, got:\n%s", m.View())
 	}
 
-	// Verify Tab skips ADR text inputs while ADR is disabled: 0 -> 4 (CLAUDE.md) -> 5 (Conflict) -> 6 (Next)
+	// Verify Tab skips ADR text inputs while ADR is disabled: 0 -> 4 (CLAUDE.md) -> 5 (AGENTS.md) -> 6 (Conflict) -> 7 (Next)
 	m = sendKey(m, "tab") // focus 4: CLAUDE.md
 	m = sendKey(m, " ")   // cycle to root CLAUDE.md
 	if !strings.Contains(m.View(), "リポジトリ直下 CLAUDE.md") {
 		t.Fatalf("expected root CLAUDE.md selection, got:\n%s", m.View())
 	}
-	m = sendKey(m, "tab") // focus 5: Conflict
+	m = sendKey(m, "tab") // focus 5: AGENTS.md
+	m = sendKey(m, " ")   // cycle to root AGENTS.md
+	if !strings.Contains(m.View(), "リポジトリ直下 AGENTS.md") {
+		t.Fatalf("expected root AGENTS.md selection, got:\n%s", m.View())
+	}
+	m = sendKey(m, "tab") // focus 6: Conflict
 	m = sendKey(m, " ")   // cycle to .bak backup
 	if !strings.Contains(m.View(), ".bak.<時刻>") {
 		t.Fatalf("expected backup conflict policy, got:\n%s", m.View())

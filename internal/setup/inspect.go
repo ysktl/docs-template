@@ -36,7 +36,7 @@ func ResolvePath(raw string) (string, error) {
 	return filepath.Abs(trimmed)
 }
 
-// InspectTarget inspects the target repository and its existing docs/CLAUDE.md state.
+// InspectTarget inspects the target repository and its existing docs/instruction file state.
 func InspectTarget(targetDir, docsSubdir string) (TargetInfo, error) {
 	resolved, err := ResolvePath(targetDir)
 	if err != nil {
@@ -67,6 +67,8 @@ func InspectTarget(targetDir, docsSubdir string) (TargetInfo, error) {
 	info.IsGitRepo, info.GitBranch = detectGitRepo(resolved)
 	info.RootClaudeExists = fileExists(filepath.Join(resolved, "CLAUDE.md"))
 	info.DocsClaudeExists = fileExists(filepath.Join(info.DocsDir, "CLAUDE.md"))
+	info.RootAgentsExists = fileExists(filepath.Join(resolved, "AGENTS.md"))
+	info.DocsAgentsExists = fileExists(filepath.Join(info.DocsDir, "AGENTS.md"))
 
 	if docsStat, err := os.Stat(info.DocsDir); err == nil && docsStat.IsDir() {
 		info.DocsExists = true
@@ -77,7 +79,7 @@ func InspectTarget(targetDir, docsSubdir string) (TargetInfo, error) {
 	return info, nil
 }
 
-// CheckDocs validates an installed docs/ directory against CLAUDE.md and ADR_RULES.md.
+// CheckDocs validates an installed docs/ directory against template rules and ADR_RULES.md.
 func CheckDocs(targetDir, docsSubdir string) (CheckReport, error) {
 	tInfo, err := InspectTarget(targetDir, docsSubdir)
 	if err != nil {

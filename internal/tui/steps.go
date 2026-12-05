@@ -128,9 +128,14 @@ func (m Model) viewTarget() string {
 			status.WriteString(m.theme.muted.Render(fmt.Sprintf("• %s/ はまだ存在しません（新規作成）", m.cfg.DocsSubdir)) + "\n")
 		}
 		if m.targetInfo.RootClaudeExists {
-			status.WriteString(m.theme.muted.Render("• ルート CLAUDE.md が存在します（選択時は安全追記が可能）"))
+			status.WriteString(m.theme.muted.Render("• ルート CLAUDE.md が存在します（選択時は安全追記が可能）") + "\n")
 		} else {
-			status.WriteString(m.theme.muted.Render("• ルート CLAUDE.md は未作成です"))
+			status.WriteString(m.theme.muted.Render("• ルート CLAUDE.md は未作成です") + "\n")
+		}
+		if m.targetInfo.RootAgentsExists {
+			status.WriteString(m.theme.muted.Render("• ルート AGENTS.md が存在します（選択時は安全追記が可能）"))
+		} else {
+			status.WriteString(m.theme.muted.Render("• ルート AGENTS.md は未作成です"))
 		}
 	}
 
@@ -391,13 +396,13 @@ func (m Model) viewProject() string {
 	b.WriteString(m.theme.label.Render("1〜3 文の概要 (空欄でも続行可):") + "\n")
 	b.WriteString(m.projectSummaryInput.View() + "\n\n")
 
-	b.WriteString(m.renderButton("次へ: 初期 ADR・CLAUDE.md・安全性設定 →", m.projectFocus == 2))
+	b.WriteString(m.renderButton("次へ: 初期 ADR・AI 指示書・安全性設定 →", m.projectFocus == 2))
 	b.WriteString("\n")
 	b.WriteString(m.theme.footer.Render("Tab/↑↓: 移動  •  Enter: 次へ  •  Esc: 戻る"))
 	return b.String()
 }
 
-// --- Step 4: Initial ADR, CLAUDE.md, Conflict Policy ---
+// --- Step 4: Initial ADR, CLAUDE.md / AGENTS.md, Conflict Policy ---
 
 func (m Model) updateOptions(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
@@ -439,9 +444,9 @@ func (m Model) updateOptions(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cfg.CreateInitialADR = !m.cfg.CreateInitialADR
 			case 1, 2:
 				m.moveOptionsFocus(1)
-			case 3, 4, 5:
+			case 3, 4, 5, 6:
 				m.cycleOption(m.optionsFocus, 1)
-			case 6:
+			case 7:
 				m.goToReviewStep()
 			}
 			return m, nil
@@ -459,8 +464,8 @@ func (m Model) updateOptions(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) moveOptionsFocus(delta int) {
-	for i := 0; i < 7; i++ {
-		m.optionsFocus = (m.optionsFocus + delta + 7) % 7
+	for i := 0; i < 8; i++ {
+		m.optionsFocus = (m.optionsFocus + delta + 8) % 8
 		if m.cfg.CreateInitialADR || m.optionsFocus < 1 || m.optionsFocus > 3 {
 			break
 		}
@@ -489,9 +494,12 @@ func (m *Model) cycleOption(focus, dir int) {
 			m.cfg.ADRStatus = "Accepted"
 		}
 	case 4:
-		placements := []setup.ClaudePlacement{setup.ClaudeInDocs, setup.ClaudeInRoot, setup.ClaudeSkip}
+		placements := []setup.InstructionPlacement{setup.PlacementInDocs, setup.PlacementInRoot, setup.PlacementSkip}
 		m.cfg.ClaudePlacement = cycleEnum(placements, m.cfg.ClaudePlacement, dir)
 	case 5:
+		placements := []setup.InstructionPlacement{setup.PlacementInDocs, setup.PlacementInRoot, setup.PlacementSkip}
+		m.cfg.AgentsPlacement = cycleEnum(placements, m.cfg.AgentsPlacement, dir)
+	case 6:
 		policies := []setup.ConflictPolicy{setup.ConflictSkip, setup.ConflictBackup, setup.ConflictOverwrite}
 		m.cfg.ConflictPolicy = cycleEnum(policies, m.cfg.ConflictPolicy, dir)
 	}
@@ -516,7 +524,7 @@ func (m *Model) goToReviewStep() {
 
 func (m Model) viewOptions() string {
 	var b strings.Builder
-	b.WriteString(m.theme.title.Render("Step 4: 初期 ADR・CLAUDE.md・既存ファイル保護"))
+	b.WriteString(m.theme.title.Render("Step 4: 初期 ADR・AI 指示書・既存ファイル保護"))
 	b.WriteString("\n\n")
 
 	rowCursor := func(idx int) string {
@@ -544,21 +552,22 @@ func (m Model) viewOptions() string {
 	}
 	b.WriteString("\n")
 
-	b.WriteString(rowCursor(4) + m.theme.label.Render("CLAUDE.md の配置: ") + describeClaudePlacement(m.cfg.ClaudePlacement) + "\n")
-	b.WriteString(rowCursor(5) + m.theme.label.Render("既存ファイルの競合処理: ") + describeConflictPolicy(m.cfg.ConflictPolicy) + "\n\n")
+	b.WriteString(rowCursor(4) + m.theme.label.Render("CLAUDE.md の配置: ") + describeInstructionPlacement("CLAUDE.md", m.cfg.DocsSubdir, m.cfg.ClaudePlacement) + "\n")
+	b.WriteString(rowCursor(5) + m.theme.label.Render("AGENTS.md の配置: ") + describeInstructionPlacement("AGENTS.md", m.cfg.DocsSubdir, m.cfg.AgentsPlacement) + "\n")
+	b.WriteString(rowCursor(6) + m.theme.label.Render("既存ファイルの競合処理: ") + describeConflictPolicy(m.cfg.ConflictPolicy) + "\n\n")
 
-	b.WriteString(m.renderButton("次へ: 実行プランを確認 →", m.optionsFocus == 6))
+	b.WriteString(m.renderButton("次へ: 実行プランを確認 →", m.optionsFocus == 7))
 	b.WriteString("\n")
 	b.WriteString(m.theme.footer.Render("↑↓/Tab: 移動  •  Space/←→: 切替  •  n: 確認画面へ  •  Esc: 戻る"))
 	return b.String()
 }
 
-func describeClaudePlacement(p setup.ClaudePlacement) string {
+func describeInstructionPlacement(fileName, docsSubdir string, p setup.InstructionPlacement) string {
 	switch p {
-	case setup.ClaudeInDocs:
-		return "docs/CLAUDE.md に配置 [推奨: 選択スケール用に最適化]"
-	case setup.ClaudeInRoot:
-		return "リポジトリ直下 CLAUDE.md (既存時は管理ブロックを安全追記)"
+	case setup.PlacementInDocs:
+		return fmt.Sprintf("%s/%s に配置 [推奨: 選択スケール用に最適化]", docsSubdir, fileName)
+	case setup.PlacementInRoot:
+		return fmt.Sprintf("リポジトリ直下 %s (既存時は管理ブロックを安全追記)", fileName)
 	default:
 		return "配置しない (スキップ)"
 	}
@@ -585,7 +594,7 @@ func (m Model) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "esc":
 		m.step = StepOptions
-		m.optionsFocus = 6
+		m.optionsFocus = 7
 		return m, nil
 	case "up", "k":
 		if m.reviewScroll > 0 {
@@ -611,7 +620,7 @@ func (m Model) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cfg.DryRun = !m.cfg.DryRun
 		case 2:
 			m.step = StepOptions
-			m.optionsFocus = 6
+			m.optionsFocus = 7
 		}
 	}
 	return m, nil
@@ -825,7 +834,7 @@ func (m Model) updateCheck(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) viewCheck() string {
 	var b strings.Builder
-	b.WriteString(m.theme.title.Render("既存ドキュメント診断 (CLAUDE.md / ADR_RULES 準拠チェック)"))
+	b.WriteString(m.theme.title.Render("既存ドキュメント診断 (CLAUDE.md / AGENTS.md / ADR_RULES 準拠チェック)"))
 	b.WriteString("\n\n")
 
 	if m.checkErr != "" {

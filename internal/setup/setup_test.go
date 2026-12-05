@@ -126,6 +126,18 @@ func TestBuildAndExecutePlan_SmallWithInitialADRAndClaudeInDocs(t *testing.T) {
 		t.Fatalf("Small CLAUDE.md should not list Large-only security.md")
 	}
 
+	agentsBytes, err := os.ReadFile(filepath.Join(tmp, "docs", "AGENTS.md"))
+	if err != nil {
+		t.Fatalf("read docs/AGENTS.md: %v", err)
+	}
+	agentsStr := string(agentsBytes)
+	if strings.Contains(agentsStr, "<scale-dir>") {
+		t.Fatalf("AGENTS.md should resolve <scale-dir> placeholder")
+	}
+	if strings.Contains(agentsStr, "security.md") {
+		t.Fatalf("Small AGENTS.md should not list Large-only security.md")
+	}
+
 	report, err := setup.CheckDocs(tmp, "docs")
 	if err != nil {
 		t.Fatalf("CheckDocs failed: %v", err)
@@ -152,19 +164,24 @@ func TestConflictPoliciesAndRootClaudeAppend(t *testing.T) {
 	if err := os.WriteFile(rootClaude, []byte("# Existing Repo Rules\nKeep tests green.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	rootAgents := filepath.Join(tmp, "AGENTS.md")
+	if err := os.WriteFile(rootAgents, []byte("# Existing Agent Rules\nUse go test.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	// 1) Skip policy preserves requirements.md and safely appends to root CLAUDE.md.
+	// 1) Skip policy preserves requirements.md and safely appends to root CLAUDE.md and AGENTS.md.
 	cfg := setup.DefaultConfig(tmp)
 	cfg.Scale = setup.ScaleMiddle
 	cfg.ClaudePlacement = setup.ClaudeInRoot
+	cfg.AgentsPlacement = setup.AgentsInRoot
 	cfg.ConflictPolicy = setup.ConflictSkip
 
 	plan, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime)
 	if err != nil {
 		t.Fatalf("BuildPlan failed: %v", err)
 	}
-	if plan.Counts.Skip != 1 || plan.Counts.Append != 1 {
-		t.Fatalf("expected Skip=1 and Append=1, got %+v", plan.Counts)
+	if plan.Counts.Skip != 1 || plan.Counts.Append != 2 {
+		t.Fatalf("expected Skip=1 and Append=2, got %+v", plan.Counts)
 	}
 
 	if _, err := setup.ExecutePlan(plan, false); err != nil {
@@ -180,6 +197,10 @@ func TestConflictPoliciesAndRootClaudeAppend(t *testing.T) {
 	if !strings.Contains(string(gotClaude), "# Existing Repo Rules") || !strings.Contains(string(gotClaude), "<!-- docs-template:start -->") {
 		t.Fatalf("root CLAUDE.md merge failed:\n%s", string(gotClaude))
 	}
+	gotAgents, _ := os.ReadFile(rootAgents)
+	if !strings.Contains(string(gotAgents), "# Existing Agent Rules") || !strings.Contains(string(gotAgents), "<!-- docs-template:start -->") {
+		t.Fatalf("root AGENTS.md merge failed:\n%s", string(gotAgents))
+	}
 
 	// Re-running append updates in place without duplicating the managed block.
 	plan2, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime)
@@ -192,6 +213,10 @@ func TestConflictPoliciesAndRootClaudeAppend(t *testing.T) {
 	gotClaude2, _ := os.ReadFile(rootClaude)
 	if strings.Count(string(gotClaude2), "<!-- docs-template:start -->") != 1 {
 		t.Fatalf("managed block duplicated on second run:\n%s", string(gotClaude2))
+	}
+	gotAgents2, _ := os.ReadFile(rootAgents)
+	if strings.Count(string(gotAgents2), "<!-- docs-template:start -->") != 1 {
+		t.Fatalf("managed block duplicated in AGENTS.md on second run:\n%s", string(gotAgents2))
 	}
 
 	// 2) Backup policy creates .bak file before overwriting.
@@ -305,6 +330,13 @@ func TestBuildAndExecutePlan_MiddleAndLarge(t *testing.T) {
 			if tc.forbidInClaude != "" && strings.Contains(string(claude), tc.forbidInClaude) {
 				t.Fatalf("did not expect %q in %s CLAUDE.md", tc.forbidInClaude, tc.scale)
 			}
+			agents, _ := os.ReadFile(filepath.Join(tmp, "docs", "AGENTS.md"))
+			if !strings.Contains(string(agents), tc.expectInClaude) {
+				t.Fatalf("expected %q in AGENTS.md:\n%s", tc.expectInClaude, string(agents))
+			}
+			if tc.forbidInClaude != "" && strings.Contains(string(agents), tc.forbidInClaude) {
+				t.Fatalf("did not expect %q in %s AGENTS.md", tc.forbidInClaude, tc.scale)
+			}
 			idx, _ := os.ReadFile(filepath.Join(tmp, "docs", "adr", "ADR_INDEX.md"))
 			if !strings.Contains(string(idx), tc.expectIndexCol) {
 				t.Fatalf("expected index row %q in:\n%s", tc.expectIndexCol, string(idx))
@@ -344,12 +376,13 @@ func TestPlanValidationAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected error on nil plan")
 	}
 
-	// ClaudeSkip and ConflictOverwrite
+	// ClaudeSkip, AgentsSkip and ConflictOverwrite
 	tmp := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(tmp, "docs"), 0o755)
 	_ = os.WriteFile(filepath.Join(tmp, "docs", "constraints.md"), []byte("OLD"), 0o644)
 	cfg = setup.DefaultConfig(tmp)
 	cfg.ClaudePlacement = setup.ClaudeSkip
+	cfg.AgentsPlacement = setup.AgentsSkip
 	cfg.ConflictPolicy = setup.ConflictOverwrite
 	plan, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime)
 	if err != nil {
@@ -363,6 +396,9 @@ func TestPlanValidationAndEdgeCases(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "docs", "CLAUDE.md")); !os.IsNotExist(err) {
 		t.Fatalf("ClaudeSkip should not create docs/CLAUDE.md")
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "docs", "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("AgentsSkip should not create docs/AGENTS.md")
 	}
 	gotConstraints, _ := os.ReadFile(filepath.Join(tmp, "docs", "constraints.md"))
 	if string(gotConstraints) == "OLD" {
@@ -407,6 +443,12 @@ func TestHelpers_SlugMergeInspectAndCheck(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "contracts.md"), []byte("# Contracts\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "implementation.md"), []byte(strings.Repeat("line\n", 15)), 0o644)
 	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "adr", "ADR_0001_test.md"), []byte("# ADR 0001\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gitRepo, "AGENTS.md"), []byte("# Root Agents\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "AGENTS.md"), []byte("# Docs Agents\n"), 0o644)
+	info, err = setup.InspectTarget(gitRepo, "docs")
+	if err != nil || !info.RootAgentsExists || !info.DocsAgentsExists {
+		t.Fatalf("expected RootAgentsExists and DocsAgentsExists, got err=%v info=%+v", err, info)
+	}
 	rep, err := setup.CheckDocs(gitRepo, "docs")
 	if err != nil {
 		t.Fatalf("CheckDocs failed: %v", err)

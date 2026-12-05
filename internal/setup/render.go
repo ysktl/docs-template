@@ -78,10 +78,10 @@ func renderRequirements(content string, cfg SetupConfig) string {
 	}
 }
 
-func renderClaudeInstructions(fsys fs.FS, cfg SetupConfig) (string, error) {
-	raw, err := fs.ReadFile(fsys, "CLAUDE.md")
+func renderInstructions(fsys fs.FS, templateName string, cfg SetupConfig) (string, error) {
+	raw, err := fs.ReadFile(fsys, templateName)
 	if err != nil {
-		return "", fmt.Errorf("read embedded CLAUDE.md: %w", err)
+		return "", fmt.Errorf("read embedded %s: %w", templateName, err)
 	}
 	docsDir := strings.Trim(strings.TrimSpace(cfg.DocsSubdir), "/")
 	if docsDir == "" {
@@ -120,9 +120,9 @@ func renderClaudeInstructions(fsys fs.FS, cfg SetupConfig) (string, error) {
 	return text, nil
 }
 
-// MergeClaudeBlock inserts or updates the managed docs-template section inside an existing CLAUDE.md.
-func MergeClaudeBlock(existingContent, renderedClaude string) string {
-	block := claudeBlockStart + "\n" + strings.TrimSpace(renderedClaude) + "\n" + claudeBlockEnd + "\n"
+// MergeManagedBlock inserts or updates the managed docs-template section inside an existing instruction file.
+func MergeManagedBlock(existingContent, renderedContent string) string {
+	block := claudeBlockStart + "\n" + strings.TrimSpace(renderedContent) + "\n" + claudeBlockEnd + "\n"
 	startIdx := strings.Index(existingContent, claudeBlockStart)
 	endIdx := strings.Index(existingContent, claudeBlockEnd)
 	if startIdx >= 0 && endIdx > startIdx {
@@ -140,6 +140,11 @@ func MergeClaudeBlock(existingContent, renderedClaude string) string {
 		return block
 	}
 	return trimmed + "\n\n" + block
+}
+
+// MergeClaudeBlock inserts or updates the managed docs-template section inside an existing CLAUDE.md.
+func MergeClaudeBlock(existingContent, renderedClaude string) string {
+	return MergeManagedBlock(existingContent, renderedClaude)
 }
 
 func renderInitialADR(fsys fs.FS, cfg SetupConfig, now time.Time) (filename string, adrContent string, indexContent string, err error) {

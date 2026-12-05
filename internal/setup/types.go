@@ -20,13 +20,31 @@ const (
 	ConflictOverwrite ConflictPolicy = "overwrite"
 )
 
-// ClaudePlacement defines where and how CLAUDE.md instructions are installed.
-type ClaudePlacement string
+// InstructionPlacement defines where and how an AI instruction file is installed.
+type InstructionPlacement string
 
 const (
-	ClaudeInDocs ClaudePlacement = "docs"
-	ClaudeInRoot ClaudePlacement = "root"
-	ClaudeSkip   ClaudePlacement = "skip"
+	PlacementInDocs InstructionPlacement = "docs"
+	PlacementInRoot InstructionPlacement = "root"
+	PlacementSkip   InstructionPlacement = "skip"
+)
+
+// ClaudePlacement defines where and how CLAUDE.md instructions are installed.
+type ClaudePlacement = InstructionPlacement
+
+const (
+	ClaudeInDocs ClaudePlacement = PlacementInDocs
+	ClaudeInRoot ClaudePlacement = PlacementInRoot
+	ClaudeSkip   ClaudePlacement = PlacementSkip
+)
+
+// AgentsPlacement defines where and how AGENTS.md instructions are installed.
+type AgentsPlacement = InstructionPlacement
+
+const (
+	AgentsInDocs AgentsPlacement = PlacementInDocs
+	AgentsInRoot AgentsPlacement = PlacementInRoot
+	AgentsSkip   AgentsPlacement = PlacementSkip
 )
 
 // FileAction describes the planned operation for a single file.
@@ -71,6 +89,7 @@ type SetupConfig struct {
 	ADRContext       string
 	ADRDecision      string
 	ClaudePlacement  ClaudePlacement
+	AgentsPlacement  AgentsPlacement
 	ConflictPolicy   ConflictPolicy
 	DryRun           bool
 }
@@ -83,6 +102,7 @@ func DefaultConfig(targetDir string) SetupConfig {
 		Scale:           ScaleSmall,
 		ADRStatus:       "Proposed",
 		ClaudePlacement: ClaudeInDocs,
+		AgentsPlacement: AgentsInDocs,
 		ConflictPolicy:  ConflictSkip,
 	}
 }
@@ -100,6 +120,8 @@ type TargetInfo struct {
 	DetectedScale    Scale
 	RootClaudeExists bool
 	DocsClaudeExists bool
+	RootAgentsExists bool
+	DocsAgentsExists bool
 }
 
 // PlannedFile represents a single file operation in the setup plan.

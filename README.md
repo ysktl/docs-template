@@ -9,7 +9,7 @@ Copy the template directory for your chosen scale into `docs/` in your target re
 
 ### 1. Interactive Setup TUI (Recommended)
 
-Handle scale assessment, initial project metadata, safe `CLAUDE.md` integration, and file conflict protection step by step—avoiding extra AI round-trips and token overhead. Templates are embedded in the binary, so you can run it against any repository.
+Handle scale assessment, initial project metadata, safe `CLAUDE.md` / `AGENTS.md` (Antigravity CLI) integration, and file conflict protection step by step—avoiding extra AI round-trips and token overhead. Templates are embedded in the binary, so you can run it against any repository.
 
 ```bash
 # Run the interactive setup wizard directly

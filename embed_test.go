@@ -10,7 +10,7 @@ import (
 )
 
 func TestEmbeddedTemplatesIntegrity(t *testing.T) {
-	rootDocs := []string{"CLAUDE.md", "SCALE_GUIDE.md", "ADR.md", "ADR_RULES.md"}
+	rootDocs := []string{"CLAUDE.md", "AGENTS.md", "SCALE_GUIDE.md", "ADR.md", "ADR_RULES.md"}
 	for _, f := range rootDocs {
 		data, err := fs.ReadFile(docstemplate.EmbeddedTemplates, f)
 		if err != nil {

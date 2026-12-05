@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -12,49 +13,73 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "check" {
-		runCheckCLI(os.Args[2:])
-		return
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runInteractive))
+}
+
+type interactiveRunner func(targetDir string, dryRun bool) error
+
+func runInteractive(targetDir string, dryRun bool) error {
+	m := tui.NewModel(docstemplate.EmbeddedTemplates, targetDir, dryRun)
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	_, err := p.Run()
+	return err
+}
+
+func run(args []string, stdout, stderr io.Writer, startTUI interactiveRunner) int {
+	if len(args) > 0 && args[0] == "check" {
+		return runCheckCLI(args[1:], stdout, stderr)
 	}
 
 	var (
 		targetDir string
 		dryRun    bool
 	)
-	fs := flag.NewFlagSet("docs-setup", flag.ExitOnError)
+	fs := flag.NewFlagSet("docs-setup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	fs.StringVar(&targetDir, "target", ".", "target repository directory")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview changes without writing files")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage:\n  docs-setup [--target <dir>] [--dry-run]\n  docs-setup check [--target <dir>] [--subdir docs]\n\nFlags:\n")
+		fmt.Fprintf(stderr, "Usage:\n  docs-setup [--target <dir>] [--dry-run]\n  docs-setup check [--target <dir>] [--subdir docs]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	_ = fs.Parse(os.Args[1:])
-
-	m := tui.NewModel(docstemplate.EmbeddedTemplates, targetDir, dryRun)
-	p := tea.NewProgram(m, tea.WithAltScreen())
-	if _, err := p.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
 	}
+
+	if err := startTUI(targetDir, dryRun); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
-func runCheckCLI(args []string) {
+func runCheckCLI(args []string, stdout, stderr io.Writer) int {
 	var (
 		targetDir string
 		subdir    string
 	)
-	fs := flag.NewFlagSet("docs-setup check", flag.ExitOnError)
+	fs := flag.NewFlagSet("docs-setup check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	fs.StringVar(&targetDir, "target", ".", "target repository directory")
 	fs.StringVar(&subdir, "subdir", "docs", "docs directory name inside target repository")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
 
 	rep, err := setup.CheckDocs(targetDir, subdir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "check error: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "check error: %v\n", err)
+		return 1
 	}
-	fmt.Println(tui.FormatCheckReport(rep))
+	fmt.Fprintln(stdout, tui.FormatCheckReport(rep))
 	if !rep.Exists || len(rep.MissingRequiredFiles) > 0 || len(rep.IndexIssues) > 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

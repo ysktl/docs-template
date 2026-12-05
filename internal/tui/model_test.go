@@ -131,3 +131,82 @@ func TestWizardPreventsProceedingOnMissingTarget(t *testing.T) {
 		t.Fatalf("should stay on Step 1 when target directory does not exist")
 	}
 }
+
+func TestWizardBackNavigationDryRunAndCheckView(t *testing.T) {
+	tmp := t.TempDir()
+
+	// Pre-populate existing docs so Step 1 offers Check view.
+	_ = os.MkdirAll(filepath.Join(tmp, "docs"), 0o755)
+	_ = os.WriteFile(filepath.Join(tmp, "docs", "README.md"), []byte("- Scale: Small\n"), 0o644)
+
+	var m tea.Model = tui.NewModel(docstemplate.EmbeddedTemplates, tmp, true)
+
+	// Move focus to "既存 docs/ を診断" button (targetFocus: 0 -> 1 -> 2 -> 3) and open Check view.
+	m = sendKey(m, "tab")
+	m = sendKey(m, "tab")
+	m = sendKey(m, "tab")
+	m = sendKey(m, "enter")
+	if !strings.Contains(m.View(), "既存ドキュメント診断") {
+		t.Fatalf("expected Check view, got:\n%s", m.View())
+	}
+
+	// Return to Step 1 and advance to Step 2.
+	m = sendKey(m, "esc")
+	m = sendKey(m, "enter")
+	if !strings.Contains(m.View(), "Step 2:") {
+		t.Fatalf("expected Step 2, got:\n%s", m.View())
+	}
+
+	// Choose Large directly via key '3', then advance to Step 3 -> Step 4.
+	m = sendKey(m, "3")
+	if !strings.Contains(m.View(), "Large 構成に含まれる文書") {
+		t.Fatalf("expected Large preview after pressing '3', got:\n%s", m.View())
+	}
+	m = sendKey(m, "n")
+	m = sendKey(m, "tab")
+	m = sendKey(m, "enter")
+	if !strings.Contains(m.View(), "Step 4:") {
+		t.Fatalf("expected Step 4, got:\n%s", m.View())
+	}
+
+	// Verify Tab skips ADR text inputs while ADR is disabled: 0 -> 4 (CLAUDE.md) -> 5 (Conflict) -> 6 (Next)
+	m = sendKey(m, "tab") // focus 4: CLAUDE.md
+	m = sendKey(m, " ")   // cycle to root CLAUDE.md
+	if !strings.Contains(m.View(), "リポジトリ直下 CLAUDE.md") {
+		t.Fatalf("expected root CLAUDE.md selection, got:\n%s", m.View())
+	}
+	m = sendKey(m, "tab") // focus 5: Conflict
+	m = sendKey(m, " ")   // cycle to .bak backup
+	if !strings.Contains(m.View(), ".bak.<時刻>") {
+		t.Fatalf("expected backup conflict policy, got:\n%s", m.View())
+	}
+
+	// Go to Step 5 (Dry-Run ON from constructor), navigate back to Step 4 with Esc, then return to Step 5.
+	m = sendKey(m, "n")
+	if !strings.Contains(m.View(), "Step 5:") || !strings.Contains(m.View(), "Dry-Run: ON") {
+		t.Fatalf("expected Step 5 with Dry-Run ON, got:\n%s", m.View())
+	}
+	m = sendKey(m, "esc")
+	if !strings.Contains(m.View(), "Step 4:") {
+		t.Fatalf("expected Esc to return to Step 4, got:\n%s", m.View())
+	}
+	m = sendKey(m, "n")
+	m = sendKey(m, "down")
+	m = sendKey(m, "up")
+
+	// Execute in Dry-Run mode -> Step 6 shows Dry-Run completion and leaves existing README untouched.
+	m = sendKey(m, "y")
+	if !strings.Contains(m.View(), "Dry-Run 完了") {
+		t.Fatalf("expected Dry-Run completion view, got:\n%s", m.View())
+	}
+	readmeBytes, _ := os.ReadFile(filepath.Join(tmp, "docs", "README.md"))
+	if string(readmeBytes) != "- Scale: Small\n" {
+		t.Fatalf("Dry-Run should not modify existing docs/README.md")
+	}
+
+	// Ctrl+C returns tea.Quit command.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatalf("expected non-nil quit command on Ctrl+C")
+	}
+}

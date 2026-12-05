@@ -813,6 +813,7 @@ func (m Model) updateCheck(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "esc", "enter", "q":
 		if m.returnStep == StepTarget {
 			m.step = StepTarget
+			m.targetFocus = 2
 			m.syncTargetFocus()
 			return m, nil
 		}

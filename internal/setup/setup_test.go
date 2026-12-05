@@ -244,3 +244,180 @@ func TestCheckDocsDetectsIssues(t *testing.T) {
 		t.Fatalf("expected 1 TODO, got %d", report.TotalTodos)
 	}
 }
+
+func TestBuildAndExecutePlan_MiddleAndLarge(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		scale          setup.Scale
+		expectDoc      string
+		expectInClaude string
+		forbidInClaude string
+		expectIndexCol string
+	}{
+		{
+			name:           "middle",
+			scale:          setup.ScaleMiddle,
+			expectDoc:      "docs/domain-model.md",
+			expectInClaude: "`docs/domain-model.md`、`docs/contracts.md`、`docs/testing.md`",
+			forbidInClaude: "security.md",
+			expectIndexCol: "| [ADR-0001](ADR_0001_initial-design.md) | Initial Design | Proposed | - |",
+		},
+		{
+			name:           "large",
+			scale:          setup.ScaleLarge,
+			expectDoc:      "docs/traceability.md",
+			expectInClaude: "`docs/security.md`",
+			expectIndexCol: "| [ADR-0001](ADR_0001_initial-design.md) | Initial Design | Proposed | - | architecture.md |",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			cfg := setup.DefaultConfig(tmp)
+			cfg.Scale = tc.scale
+			cfg.ProjectName = "Platform Core"
+			cfg.ProjectSummary = "Multi-service platform core."
+			cfg.CreateInitialADR = true
+			cfg.ADRTitle = "Initial Design"
+			cfg.ADRContext = "Need modular architecture."
+			cfg.ADRDecision = "Split bounded contexts."
+			cfg.ClaudePlacement = setup.ClaudeInDocs
+
+			plan, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime)
+			if err != nil {
+				t.Fatalf("BuildPlan(%s): %v", tc.scale, err)
+			}
+			res, err := setup.ExecutePlan(plan, false)
+			if err != nil || res.Failed != 0 {
+				t.Fatalf("ExecutePlan(%s) failed: err=%v res=%+v", tc.scale, err, res)
+			}
+
+			if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(tc.expectDoc))); err != nil {
+				t.Fatalf("expected %s: %v", tc.expectDoc, err)
+			}
+			req, _ := os.ReadFile(filepath.Join(tmp, "docs", "requirements.md"))
+			if !strings.Contains(string(req), "- 目的: Multi-service platform core.") {
+				t.Fatalf("expected summary in %s requirements.md:\n%s", tc.scale, string(req))
+			}
+			claude, _ := os.ReadFile(filepath.Join(tmp, "docs", "CLAUDE.md"))
+			if !strings.Contains(string(claude), tc.expectInClaude) {
+				t.Fatalf("expected %q in CLAUDE.md:\n%s", tc.expectInClaude, string(claude))
+			}
+			if tc.forbidInClaude != "" && strings.Contains(string(claude), tc.forbidInClaude) {
+				t.Fatalf("did not expect %q in %s CLAUDE.md", tc.forbidInClaude, tc.scale)
+			}
+			idx, _ := os.ReadFile(filepath.Join(tmp, "docs", "adr", "ADR_INDEX.md"))
+			if !strings.Contains(string(idx), tc.expectIndexCol) {
+				t.Fatalf("expected index row %q in:\n%s", tc.expectIndexCol, string(idx))
+			}
+			adr, _ := os.ReadFile(filepath.Join(tmp, "docs", "adr", "ADR_0001_initial-design.md"))
+			if !strings.Contains(string(adr), "Need modular architecture.") || !strings.Contains(string(adr), "Split bounded contexts.") {
+				t.Fatalf("expected ADR Context/Decision replacement:\n%s", string(adr))
+			}
+		})
+	}
+}
+
+func TestPlanValidationAndEdgeCases(t *testing.T) {
+	// Invalid scale
+	cfg := setup.DefaultConfig(t.TempDir())
+	cfg.Scale = "enterprise"
+	if _, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime); err == nil {
+		t.Fatalf("expected error for unknown scale")
+	}
+
+	// Non-existent target directory
+	cfg = setup.DefaultConfig(filepath.Join(t.TempDir(), "missing"))
+	if _, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime); err == nil {
+		t.Fatalf("expected error for missing target directory")
+	}
+
+	// Target path is a file instead of directory
+	fileTarget := filepath.Join(t.TempDir(), "not-a-dir")
+	_ = os.WriteFile(fileTarget, []byte("x"), 0o644)
+	cfg = setup.DefaultConfig(fileTarget)
+	if _, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime); err == nil {
+		t.Fatalf("expected error when target is a regular file")
+	}
+
+	// Nil plan execution
+	if _, err := setup.ExecutePlan(nil, false); err == nil {
+		t.Fatalf("expected error on nil plan")
+	}
+
+	// ClaudeSkip and ConflictOverwrite
+	tmp := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmp, "docs"), 0o755)
+	_ = os.WriteFile(filepath.Join(tmp, "docs", "constraints.md"), []byte("OLD"), 0o644)
+	cfg = setup.DefaultConfig(tmp)
+	cfg.ClaudePlacement = setup.ClaudeSkip
+	cfg.ConflictPolicy = setup.ConflictOverwrite
+	plan, err := setup.BuildPlan(docstemplate.EmbeddedTemplates, cfg, fixedTime)
+	if err != nil {
+		t.Fatalf("BuildPlan failed: %v", err)
+	}
+	if plan.Counts.Overwrite != 1 {
+		t.Fatalf("expected Overwrite=1, got %+v", plan.Counts)
+	}
+	if _, err := setup.ExecutePlan(plan, false); err != nil {
+		t.Fatalf("ExecutePlan failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "docs", "CLAUDE.md")); !os.IsNotExist(err) {
+		t.Fatalf("ClaudeSkip should not create docs/CLAUDE.md")
+	}
+	gotConstraints, _ := os.ReadFile(filepath.Join(tmp, "docs", "constraints.md"))
+	if string(gotConstraints) == "OLD" {
+		t.Fatalf("ConflictOverwrite should replace existing constraints.md")
+	}
+}
+
+func TestHelpers_SlugMergeInspectAndCheck(t *testing.T) {
+	if got := setup.SanitizeSlug("  日本語のみ  "); got != "initial-architecture" {
+		t.Fatalf("expected fallback slug, got %q", got)
+	}
+	if got := setup.SanitizeSlug("Use PostgreSQL 16 + pgvector!"); got != "use-postgresql-16-pgvector" {
+		t.Fatalf("unexpected sanitized slug: %q", got)
+	}
+
+	// MergeClaudeBlock with trailing user content after block
+	existing := "# Top\n<!-- docs-template:start -->\nold\n<!-- docs-template:end -->\n# Bottom\n"
+	merged := setup.MergeClaudeBlock(existing, "new body")
+	if !strings.Contains(merged, "# Top") || !strings.Contains(merged, "new body") || !strings.Contains(merged, "# Bottom") {
+		t.Fatalf("MergeClaudeBlock lost surrounding content:\n%s", merged)
+	}
+	if strings.Contains(merged, "\nold\n") {
+		t.Fatalf("MergeClaudeBlock did not replace old block:\n%s", merged)
+	}
+
+	// InspectTarget detects git branch and detached HEAD
+	gitRepo := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(gitRepo, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(gitRepo, ".git", "HEAD"), []byte("ref: refs/heads/feature/docs\n"), 0o644)
+	info, err := setup.InspectTarget(gitRepo, "docs")
+	if err != nil || !info.IsGitRepo || info.GitBranch != "feature/docs" {
+		t.Fatalf("expected branch feature/docs, got err=%v info=%+v", err, info)
+	}
+	_ = os.WriteFile(filepath.Join(gitRepo, ".git", "HEAD"), []byte("1234567890abcdef\n"), 0o644)
+	info, err = setup.InspectTarget(gitRepo, "docs")
+	if err != nil || !info.IsGitRepo || info.GitBranch != "1234567" {
+		t.Fatalf("expected short SHA 1234567, got err=%v info=%+v", err, info)
+	}
+
+	// CheckDocs warns when implementation.md has > 12 non-empty lines and infers Middle from contracts.md
+	_ = os.MkdirAll(filepath.Join(gitRepo, "docs", "adr"), 0o755)
+	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "contracts.md"), []byte("# Contracts\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "implementation.md"), []byte(strings.Repeat("line\n", 15)), 0o644)
+	_ = os.WriteFile(filepath.Join(gitRepo, "docs", "adr", "ADR_0001_test.md"), []byte("# ADR 0001\n"), 0o644)
+	rep, err := setup.CheckDocs(gitRepo, "docs")
+	if err != nil {
+		t.Fatalf("CheckDocs failed: %v", err)
+	}
+	if rep.DetectedScale != setup.ScaleMiddle {
+		t.Fatalf("expected inferred Middle scale, got %s", rep.DetectedScale)
+	}
+	if !rep.ImplementationWarning {
+		t.Fatalf("expected ImplementationWarning when > 12 lines")
+	}
+	if len(rep.IndexIssues) != 1 {
+		t.Fatalf("expected missing ADR_INDEX.md issue, got %v", rep.IndexIssues)
+	}
+}

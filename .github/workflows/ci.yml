@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test & Vet
+    name: Test, Coverage & Vet
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -25,7 +25,27 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-gomod-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-gomod-
+
+      - name: Cache Go build
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-gobuild-test-${{ hashFiles('go.mod', 'go.sum', '**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-gobuild-test-${{ hashFiles('go.mod', 'go.sum') }}-
+            ${{ runner.os }}-gobuild-test-
+
+      - name: Verify Go modules
+        run: go mod verify
 
       - name: Check formatting
         run: |
@@ -39,19 +59,24 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run tests
-        run: go test -race -count=1 ./...
-
-      - name: Verify embedded templates across all scales
+      - name: Run tests with race detector and coverage
         run: |
-          for scale in small middle large; do
-            go run ./cmd/docs-setup check --target . --subdir "$scale"
-          done
+          go test -race -coverprofile=coverage.out -covermode=atomic -count=1 ./...
+          go tool cover -func=coverage.out
+          {
+            echo "### Go Test Coverage"
+            echo '```text'
+            go tool cover -func=coverage.out | tail -n 15
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build CLI binary
+      - name: Build CLI binary & verify embedded templates
         run: |
           go build -o docs-setup ./cmd/docs-setup
           ./docs-setup --help
+          for scale in small middle large; do
+            ./docs-setup check --target . --subdir "$scale"
+          done
 
   cross-build:
     name: Cross-platform Build (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -76,7 +101,24 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-gomod-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-gomod-
+
+      - name: Cache Go build (${{ matrix.goos }}/${{ matrix.goarch }})
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-gobuild-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('go.mod', 'go.sum', '**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-gobuild-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            ${{ runner.os }}-gobuild-${{ matrix.goos }}-${{ matrix.goarch }}-
 
       - name: Build target
         env:

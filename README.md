@@ -5,6 +5,23 @@
 
 ## 使い方
 
+### 1. 対話式セットアップ TUI を使う（推奨）
+
+`CLAUDE.md` だけでは補完しにくいスケール判定・初期値入力・`CLAUDE.md` の安全追記・既存ファイルの競合回避を、順番かつ対話的に実行できます（テンプレートはバイナリに埋め込まれているため、任意のリポジトリから実行可能です）。
+
+```bash
+# インストールまたは直接実行
+go run ./cmd/docs-setup --target /path/to/your-repo
+
+# 変更せずにプランのみ確認（Dry-Run）
+go run ./cmd/docs-setup --target /path/to/your-repo --dry-run
+
+# 既存 docs/ の健全性・ADR_INDEX 整合性・残存 TODO を診断
+go run ./cmd/docs-setup check --target /path/to/your-repo
+```
+
+### 2. 手動でコピーして使う
+
 1. [SCALE_GUIDE.md](SCALE_GUIDE.md) でプロジェクトのスケールを選ぶ。
 2. `small/`、`middle/`、`large/` のいずれかを対象リポジトリの `docs/` にコピーする。
 3. 各ファイルの `<!-- TODO -->` を埋める。

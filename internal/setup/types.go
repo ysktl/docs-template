@@ -50,29 +50,29 @@ type ScaleAssessment struct {
 
 // ScaleInfo describes a scale's characteristics and included document files.
 type ScaleInfo struct {
-	Scale       Scale
-	Label       string
-	Summary     string
-	WhenToUse   string
-	CoreDocs    []string
+	Scale     Scale
+	Label     string
+	Summary   string
+	WhenToUse string
+	CoreDocs  []string
 }
 
 // SetupConfig captures all user choices collected across the setup wizard.
 type SetupConfig struct {
-	TargetDir       string
-	DocsSubdir      string
-	Scale           Scale
-	ProjectName     string
-	ProjectSummary  string
+	TargetDir        string
+	DocsSubdir       string
+	Scale            Scale
+	ProjectName      string
+	ProjectSummary   string
 	CreateInitialADR bool
-	ADRTitle        string
-	ADRSlug         string
-	ADRStatus       string
-	ADRContext      string
-	ADRDecision     string
-	ClaudePlacement ClaudePlacement
-	ConflictPolicy  ConflictPolicy
-	DryRun          bool
+	ADRTitle         string
+	ADRSlug          string
+	ADRStatus        string
+	ADRContext       string
+	ADRDecision      string
+	ClaudePlacement  ClaudePlacement
+	ConflictPolicy   ConflictPolicy
+	DryRun           bool
 }
 
 // DefaultConfig returns a safe default configuration for the given target directory.
@@ -140,8 +140,8 @@ type ExecutedItem struct {
 
 // ExecutionResult holds the result of applying a SetupPlan.
 type ExecutionResult struct {
-	DryRun  bool
-	Items   []ExecutedItem
+	DryRun    bool
+	Items     []ExecutedItem
 	Succeeded int
 	Skipped   int
 	Failed    int

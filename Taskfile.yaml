@@ -1,0 +1,106 @@
+# docs-template タスク定義
+#
+# 使い方:
+#   task --list                                   # タスク一覧と説明を表示
+#   task setup TARGET=/path/to/your-repo          # 対話式セットアップ TUI を起動
+#   task setup:dry-run TARGET=/path/to/your-repo  # 書き込まずに変更計画だけ確認
+#   task check TARGET=/path/to/your-repo          # 既存 docs/ を検証
+#
+# TARGET には、テンプレートを導入する「利用プロジェクト」のリポジトリを指定する。
+# このテンプレートリポジトリ自身を誤って対象にしないよう、TARGET は必須にしている。
+
+version: "3"
+
+vars:
+  CMD: ./cmd/docs-setup
+  BIN: bin/docs-setup
+  SUBDIR: docs
+
+tasks:
+  default:
+    desc: タスク一覧を表示する
+    cmds:
+      - task --list
+    silent: true
+
+  setup:
+    desc: 対話式セットアップ TUI で TARGET の docs/ を初期化する（スケール選択・CLAUDE.md/AGENTS.md 連携・衝突保護付き）
+    summary: |
+      対話式セットアップウィザードを起動し、TARGET リポジトリに docs/ を作成する。
+
+      - スケール（Small / Middle / Large）の判定と選択
+      - プロジェクト初期メタデータの入力
+      - CLAUDE.md / AGENTS.md（Antigravity CLI）への安全な追記
+      - 既存ファイルとの衝突保護
+
+      テンプレートはバイナリに埋め込まれているため、任意のリポジトリに対して実行できる。
+
+      例: task setup TARGET=../my-app
+    requires:
+      vars: [TARGET]
+    cmds:
+      - go run {{.CMD}} --target "{{.TARGET}}"
+    interactive: true
+
+  setup:dry-run:
+    desc: ファイルを書き込まずに、セットアップで作成・変更されるファイル計画をプレビューする
+    summary: |
+      セットアップ TUI を Dry-Run モードで起動する。
+      TARGET 内のファイルは一切変更されない。本番実行前の確認に使う。
+
+      例: task setup:dry-run TARGET=../my-app
+    requires:
+      vars: [TARGET]
+    cmds:
+      - go run {{.CMD}} --target "{{.TARGET}}" --dry-run
+    interactive: true
+
+  check:
+    desc: TARGET の既存 docs/ を検証する（必須ファイル構成・ADR_INDEX 整合性・残っている TODO）
+    summary: |
+      セットアップ済みの docs/ ディレクトリを検証する。
+      必須ファイルの欠落や ADR_INDEX.md の不整合があれば終了コード 1 を返す。
+
+      SUBDIR で docs ディレクトリ名を変更できる（既定: docs）。
+
+      例: task check TARGET=../my-app
+          task check TARGET=../my-app SUBDIR=documentation
+    requires:
+      vars: [TARGET]
+    cmds:
+      - go run {{.CMD}} check --target "{{.TARGET}}" --subdir "{{.SUBDIR}}"
+
+  build:
+    desc: docs-setup バイナリを bin/ にビルドする（go run を使わず繰り返し実行したい場合）
+    sources:
+      - "**/*.go"
+      - "**/*.md"
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.BIN}}"
+    cmds:
+      - go build -o {{.BIN}} {{.CMD}}
+
+  install:
+    desc: docs-setup を $GOBIN（未設定なら $GOPATH/bin）にインストールし、どこからでも実行できるようにする
+    cmds:
+      - go install {{.CMD}}
+
+  test:
+    desc: テンプレート埋め込みとセットアップ処理のテストを実行する
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: CI と同じ検査（gofmt・go vet・go mod verify）を実行する
+    cmds:
+      - go mod verify
+      - |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "gofmt されていないファイル:"
+          echo "$unformatted"
+          exit 1
+        fi
+      - go vet ./...
